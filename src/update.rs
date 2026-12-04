@@ -81,7 +81,8 @@ fn update_from_github(
     Ok(())
 }
 
-pub(crate) fn current_release_tag() -> &'static str {
+/// The full Git release tag, including the revision suffix.
+pub fn current_release_tag() -> &'static str {
     match option_env!("CPKG_RELEASE_TAG") {
         Some(tag) if !tag.is_empty() => tag,
         _ => concat!("v", env!("CARGO_PKG_VERSION")),

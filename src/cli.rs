@@ -1,5 +1,7 @@
 use anyhow::Result;
+use clap::error::ErrorKind;
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 use tracing::debug;
 use tracing_subscriber::EnvFilter;
@@ -446,7 +448,19 @@ enum PackageCommands {
 }
 
 pub fn run() -> Result<()> {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        // Released updaters compare the captured output against the unbranded base version.
+        Err(err) if err.kind() == ErrorKind::DisplayVersion && io::stdout().is_terminal() => {
+            writeln!(
+                io::stdout().lock(),
+                "cpkg {} (wleaf666)",
+                cpkg::current_release_tag()
+            )?;
+            return Ok(());
+        }
+        Err(err) => err.exit(),
+    };
     if automatic_update_check_eligible(&cli) {
         cpkg::update_check::preflight()?;
     }

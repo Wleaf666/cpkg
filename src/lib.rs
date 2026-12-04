@@ -4,7 +4,7 @@ pub mod project;
 mod update;
 pub mod update_check;
 
-pub use update::update as update_cpkg;
+pub use update::{current_release_tag, update as update_cpkg};
 
 pub use config::{
     IndexSourceConfig, UpdateCheckConfig, add_global_index_source, clear_global_default_org_source,
