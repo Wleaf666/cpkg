@@ -6,7 +6,7 @@
 
 - **项目侧依赖管理**：在 STM32CubeMX 工程根目录维护 `wtrproject.toml`，解析包索引，拉取 `Modules/` 下的 Git submodule，生成 `cmake/wtr_modules.cmake`，并按每个包的 `cpkg.toml` 自动再生其派生的 `CMakeLists.txt`
 - **包侧元数据生成**：在驱动包目录维护 `cpkg.toml`，扫描源码/头文件并生成对应的 `CMakeLists.txt`
-- **工具自更新**：从官方 GitHub Releases 获取适用于当前编译目标的最新正式版本，并在验证后原地替换当前 `cpkg` 可执行文件
+- **工具自更新**：从 `Wleaf666/cpkg` 的 GitHub Releases 获取适用于当前编译目标的最新正式版本，并在验证后原地替换当前 `cpkg` 可执行文件
 
 ## 功能概览
 
@@ -31,7 +31,7 @@ README 不提供 Linux 安装帮助。Linux 用户如需使用，请按自己的
 
 适合只想直接使用 `cpkg.exe` 的用户。
 
-1. 打开仓库 Release 页面，下载 `cpkg-<version>-x86_64-pc-windows-msvc.zip`
+1. 打开 [Wleaf666/cpkg Releases](https://github.com/Wleaf666/cpkg/releases/latest)，下载 `cpkg-<version>-x86_64-pc-windows-msvc.zip`
 2. 在资源管理器中右键压缩包，选择“全部解压”，解压到一个你自己容易找到的位置，例如 `C:\Tools\cpkg`
 3. 打开解压后的文件夹，确认其中有 `cpkg.exe`
 4. 如果 Windows 显示文件来自互联网并阻止运行：
@@ -55,21 +55,25 @@ README 不提供 Linux 安装帮助。Linux 用户如需使用，请按自己的
 
 ```bash
 cpkg update
+cpkg update --check   # 仅查询，不下载或安装
 ```
 
-该命令不依赖 `wtrproject.toml`，可在任意目录运行。它会访问 `HITSZ-WTRobot-Packages/cpkg` 的 GitHub Releases，选择适用于当前编译目标的最新正式 Release，并直接更新当前正在运行的 `cpkg` 可执行文件；已是最新版时只报告当前状态。
+这两个命令都不依赖 `wtrproject.toml`，可在任意目录运行。`cpkg update` 从 `Wleaf666/cpkg` 的 GitHub Releases 选择适用于当前编译目标的最新正式 Release，并直接更新当前正在运行的 `cpkg` 可执行文件；已是最新版时只报告当前状态。`cpkg update --check` 只查询并报告状态；无法验证最新版本时返回错误。
+
+上游发行版仍使用上游更新源；若要切换到 fork，请先按上面的步骤安装 fork 的 Release 压缩包，或从 fork 源码构建。
 
 更新过程中，`cpkg` 要求 Release 资源提供 SHA-256 digest 并完成校验，还会先对暂存的新二进制执行 `--version`，确认版本输出符合预期后才原地替换。命令不会请求确认，也不会自动使用 `sudo` 或触发其他提权；当前可执行文件所在的安装位置必须可写，否则更新会失败并保留原文件。需要更高权限时，请由用户自行以适当权限运行，或将 `cpkg` 安装到可写目录。
 
 同一基础版本的修订使用 `-fixN`，例如 `v0.6.0-fix1`。为兼容已安装版本的暂存二进制校验，`cpkg --version` 仍只显示基础版本（例如 `cpkg 0.6.0`）；更新检测和安装后的修订比较使用完整 Release tag，不会因此反复安装同一个修订。
+发布构建通过 `CPKG_RELEASE_TAG` 嵌入完整 Git 标签；未设置时，源码构建使用 Cargo 包版本。
 
-默认启用自动检查，但**不会自动下载安装**：
+普通命令默认在执行前查询 `Wleaf666/cpkg` 的最新正式 Release，脚本和重定向输出同样适用：
 
-- 仅在 `stderr` 连接交互终端时，为 `cpkg init -I`、在线的 `cpkg list`、`cpkg add` 或 `cpkg sync` 在命令执行前启动后台检查；`--offline`、本地包操作、`remove`、配置命令、帮助、版本和显式 `cpkg update` 都不会触发。
-- 命令随后失败时，后台检查可能已经发起，但不会输出或消耗新版提示。
-- 前台只读写 `~/.cpkg/` 中的本地缓存并启动后台检查，不等待 GitHub。后台只请求官方 Release 元数据，单次请求超时为 3 秒，不重试；连接失败时静默结束，不改变原命令退出码。
-- 约每 24 小时尝试一次；失败也计入间隔，避免弱网环境下每次运行都重复连接。索引或组织镜像配置不会改变更新来源。
-- 命令成功结束时读取缓存：如果后台检查已完成，就在本次提示新版；如果尚未完成，则不等待，留待之后符合条件的成功命令提示。同一 Release tag 只提醒一次，安装仍需用户执行 `cpkg update`。
+- 每次查询均访问 GitHub，仅获取 Release 元数据，超时约 3 秒，不重试、不读写检查缓存。索引或组织镜像配置不会改变更新来源。
+- 确认有新版时，在命令执行或写入文件之前报错退出，并提示运行 `cpkg update`。不会自动下载安装。
+- GitHub 无法访问或版本无法验证时，向 `stderr` 输出警告，然后继续原命令。
+- 已有的 `--offline` 选项跳过检查。帮助、版本、`cpkg update`（包括 `--check`）、`cpkg config init` 和 `cpkg config update-check` 不受前置检查限制。
+- 临时跳过请用 `--no-update-check`，例如 `cpkg --no-update-check package generate`。这个全局选项仅跳过自动版本检查，不改变包索引或 Git 的联网行为。
 
 可以持久化关闭或重新启用检查：
 
@@ -87,7 +91,7 @@ cpkg config update-check enable
 从源码构建需要 Rust 1.88 或更高版本。
 
 ```bash
-git clone https://github.com/HITSZ-WTRobot-Packages/cpkg.git
+git clone https://github.com/Wleaf666/cpkg.git
 cd cpkg
 cargo build --release
 ```
@@ -119,7 +123,7 @@ cargo build --release
 ### 工具自更新前提
 
 - `cpkg update` 是独立的工具维护命令，不要求当前目录存在 `wtrproject.toml`、`.ioc` 或 `cpkg.toml`
-- 需要能够访问官方 GitHub Releases
+- 需要能够访问 `Wleaf666/cpkg` 的 GitHub Releases
 - 当前 `cpkg` 可执行文件所在的安装位置必须可写；命令不会自动提权
 
 ## 三种工作流
@@ -149,6 +153,7 @@ cargo build --release
 ### 3. 工具侧：更新 `cpkg` 自身
 
 - `cpkg update`
+- `cpkg update --check`
 
 这套流程独立于项目侧和包侧工作流，不读取或修改 `wtrproject.toml`、`Modules/`、`cpkg.toml` 或全局镜像配置。
 

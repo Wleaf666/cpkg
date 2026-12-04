@@ -153,6 +153,11 @@ mod tests {
         path
     }
 
+    fn local_git_url(path: &Path) -> String {
+        // Git for Windows cannot clone a Win32 verbatim path from canonicalize().
+        path.to_string_lossy().replace('\\', "/")
+    }
+
     fn run_git(path: &Path, args: &[&str]) {
         let status = Command::new("git")
             .arg("-C")
@@ -251,11 +256,7 @@ mod tests {
         init_repo(&root);
         fs::create_dir_all(root.join("Modules")).unwrap();
 
-        let origin_url = origin
-            .canonicalize()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
+        let origin_url = local_git_url(&origin);
         let rel_path = "Modules/TrajectoryControl";
         let repository = ManagedRepository {
             name: "TrajectoryControl".to_string(),
@@ -321,11 +322,7 @@ mod tests {
         init_repo(&root);
         fs::create_dir_all(root.join("Modules")).unwrap();
 
-        let origin_url = origin
-            .canonicalize()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
+        let origin_url = local_git_url(&origin);
         let rel_path = "Modules/TrajectoryControl";
 
         run_git(
@@ -386,16 +383,8 @@ mod tests {
         init_repo(&root);
         fs::create_dir_all(root.join("Modules")).unwrap();
 
-        let keep_url = origin_keep
-            .canonicalize()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
-        let remove_url = origin_remove
-            .canonicalize()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
+        let keep_url = local_git_url(&origin_keep);
+        let remove_url = local_git_url(&origin_remove);
         let keep_path = "Modules/BasicComponents";
         let remove_path = "Modules/Sensors";
 
@@ -466,11 +455,7 @@ mod tests {
         init_repo(&root);
         fs::create_dir_all(root.join("Modules")).unwrap();
 
-        let origin_url = origin
-            .canonicalize()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
+        let origin_url = local_git_url(&origin);
         let rel_path = "Modules/TrajectoryControl";
 
         run_git(
@@ -515,11 +500,7 @@ mod tests {
         init_repo(&root);
         fs::create_dir_all(root.join("Modules")).unwrap();
 
-        let origin_url = origin
-            .canonicalize()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
+        let origin_url = local_git_url(&origin);
         let rel_path = "Modules/TrajectoryControl";
         let repository = ManagedRepository {
             name: "TrajectoryControl".to_string(),
@@ -569,11 +550,7 @@ mod tests {
         init_repo(&root);
         fs::create_dir_all(root.join("Modules")).unwrap();
 
-        let origin_url = origin
-            .canonicalize()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
+        let origin_url = local_git_url(&origin);
         let rel_path = "Modules/Sensors";
 
         run_git(
@@ -612,11 +589,7 @@ mod tests {
         init_repo(&root);
         fs::create_dir_all(root.join("Modules")).unwrap();
 
-        let origin_url = origin
-            .canonicalize()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
+        let origin_url = local_git_url(&origin);
         let rel_path = "Modules/TrajectoryControl";
         let repository = ManagedRepository {
             name: "TrajectoryControl".to_string(),
@@ -675,11 +648,7 @@ mod tests {
             commit_file(&origin, "README.md", &format!("{name} v1\n"), "init");
             run_git(&origin, &["branch", "-M", "main"]);
 
-            let origin_url = origin
-                .canonicalize()
-                .unwrap()
-                .to_string_lossy()
-                .into_owned();
+            let origin_url = local_git_url(&origin);
             let rel_path = format!("Modules/{name}");
             run_git(
                 &super_src,
@@ -764,11 +733,7 @@ mod tests {
         init_repo(&root);
         fs::create_dir_all(root.join("Modules")).unwrap();
 
-        let origin_url = origin
-            .canonicalize()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
+        let origin_url = local_git_url(&origin);
         let rel_path = "Modules/TrajectoryControl";
         let repository = ManagedRepository {
             name: "TrajectoryControl".to_string(),
@@ -820,11 +785,7 @@ mod tests {
         init_repo(&root);
         fs::create_dir_all(root.join("Modules")).unwrap();
 
-        let origin_url = origin
-            .canonicalize()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
+        let origin_url = local_git_url(&origin);
         let rel_path = "Modules/TrajectoryControl";
         let repository = ManagedRepository {
             name: "TrajectoryControl".to_string(),
@@ -862,11 +823,7 @@ mod tests {
         init_repo(&root);
         fs::create_dir_all(root.join("Modules")).unwrap();
 
-        let origin_url = origin
-            .canonicalize()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
+        let origin_url = local_git_url(&origin);
         let rel_path = "Modules/TrajectoryControl";
         let repository = ManagedRepository {
             name: "TrajectoryControl".to_string(),
@@ -911,11 +868,7 @@ mod tests {
 
         let repository = ManagedRepository {
             name: "TrajectoryControl".to_string(),
-            url: origin
-                .canonicalize()
-                .unwrap()
-                .to_string_lossy()
-                .into_owned(),
+            url: local_git_url(&origin),
             rel_path: "Modules/TrajectoryControl".to_string(),
         };
 
@@ -947,20 +900,12 @@ mod tests {
 
         let repository_a = ManagedRepository {
             name: "TrajectoryControl".to_string(),
-            url: origin_a
-                .canonicalize()
-                .unwrap()
-                .to_string_lossy()
-                .into_owned(),
+            url: local_git_url(&origin_a),
             rel_path: "Modules/TrajectoryControl".to_string(),
         };
         let repository_b = ManagedRepository {
             name: "BasicComponents".to_string(),
-            url: origin_b
-                .canonicalize()
-                .unwrap()
-                .to_string_lossy()
-                .into_owned(),
+            url: local_git_url(&origin_b),
             rel_path: "Modules/BasicComponents".to_string(),
         };
 
@@ -1028,20 +973,12 @@ mod tests {
 
         let repository_a = ManagedRepository {
             name: "TrajectoryControl".to_string(),
-            url: origin_a
-                .canonicalize()
-                .unwrap()
-                .to_string_lossy()
-                .into_owned(),
+            url: local_git_url(&origin_a),
             rel_path: "Modules/TrajectoryControl".to_string(),
         };
         let repository_b = ManagedRepository {
             name: "BasicComponents".to_string(),
-            url: origin_b
-                .canonicalize()
-                .unwrap()
-                .to_string_lossy()
-                .into_owned(),
+            url: local_git_url(&origin_b),
             rel_path: "Modules/BasicComponents".to_string(),
         };
 

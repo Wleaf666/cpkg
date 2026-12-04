@@ -302,7 +302,7 @@ pub fn set_global_update_check(enabled: bool) -> Result<()> {
     set_update_check_in_config_path(&path, enabled)?;
     let status = if enabled { "Enabled" } else { "Disabled" };
     Term::stdout().write_line(&format!(
-        "{status} background update checks in {}",
+        "{status} automatic update checks in {}",
         path.display()
     ))?;
     Ok(())

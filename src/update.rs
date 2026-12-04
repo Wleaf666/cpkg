@@ -7,7 +7,7 @@ use self_update::backends::github;
 use self_update::{Checksum, Release, ReleaseAsset};
 use semver::Version;
 
-const REPOSITORY_OWNER: &str = "HITSZ-WTRobot-Packages";
+const REPOSITORY_OWNER: &str = "Wleaf666";
 const REPOSITORY_NAME: &str = "cpkg";
 const SUPPORTED_TARGETS: [&str; 6] = [
     "x86_64-unknown-linux-gnu",
@@ -29,14 +29,11 @@ pub fn update() -> Result<()> {
     ensure_supported_target(target)?;
 
     let current_tag = current_release_tag();
-    let current_version = parse_release_tag(&current_tag)?;
-    let current_bare = current_tag
-        .strip_prefix('v')
-        .expect("parse_release_tag accepted the current tag")
-        .to_owned();
+    let current_version = parse_release_tag(current_tag)?;
+    let current_bare = &current_tag[1..]; // The tag was validated above.
 
-    update_from_github(target, &current_tag, &current_bare, &current_version)
-        .context("failed to update cpkg from GitHub Releases")
+    update_from_github(target, current_tag, current_bare, &current_version)
+        .context("failed to update cpkg from Wleaf666/cpkg GitHub Releases")
 }
 
 fn update_from_github(
@@ -45,18 +42,7 @@ fn update_from_github(
     current_bare: &str,
     current_version: &ReleaseVersion,
 ) -> Result<()> {
-    let releases = github::Update::configure()
-        .repo_owner(REPOSITORY_OWNER)
-        .repo_name(REPOSITORY_NAME)
-        .tag_prefix("v")
-        .target(target)
-        .bin_name("cpkg")
-        .current_version(current_bare)
-        .build()?
-        .get_latest_release()?;
-    let latest = releases
-        .latest()
-        .ok_or_else(|| anyhow!("no cpkg GitHub release was found"))?;
+    let latest = latest_release(&github_builder(target, current_bare).build()?)?;
     let latest_version = parse_release_version(latest.version())?;
 
     if latest_version <= *current_version {
@@ -65,23 +51,16 @@ fn update_from_github(
     }
 
     let asset_name = archive_name(latest.version(), target);
-    let asset = select_release_asset(latest, &asset_name)?;
+    let asset = select_release_asset(&latest, &asset_name)?;
     let asset_digest = asset
         .digest()
-        .expect("select_release_asset requires a digest")
-        .to_owned();
-    let checksum = Checksum::parse_digest(&asset_digest)?;
+        .expect("select_release_asset requires a digest");
+    let checksum = Checksum::parse_digest(asset_digest)?;
     let expected_name = asset.name().to_owned();
-    let expected_digest = asset_digest.clone();
+    let expected_digest = asset_digest.to_owned();
     let expected_base_version = latest_version.base.to_string();
 
-    github::Update::configure()
-        .repo_owner(REPOSITORY_OWNER)
-        .repo_name(REPOSITORY_NAME)
-        .tag_prefix("v")
-        .target(target)
-        .bin_name("cpkg")
-        .current_version(current_bare)
+    github_builder(target, current_bare)
         .release_tag(format!("v{}", latest.version()))
         .asset_matcher(move |assets| exact_asset(assets, &expected_name, &expected_digest))
         .bin_path_in_archive(binary_path_in_archive(target))
@@ -102,48 +81,55 @@ fn update_from_github(
     Ok(())
 }
 
-pub(crate) fn current_release_tag() -> String {
+pub(crate) fn current_release_tag() -> &'static str {
     match option_env!("CPKG_RELEASE_TAG") {
-        Some(tag) if !tag.is_empty() => tag.to_owned(),
-        _ => format!("v{}", env!("CARGO_PKG_VERSION")),
+        Some(tag) if !tag.is_empty() => tag,
+        _ => concat!("v", env!("CARGO_PKG_VERSION")),
     }
 }
 
-/// Compare official release identities rather than SemVer prerelease ordering for `-fixN`.
-pub(crate) fn release_is_newer(tag: &str, current_tag: &str) -> Result<bool> {
-    Ok(parse_release_tag(tag)? > parse_release_tag(current_tag)?)
-}
-
-fn update_check_builder() -> Result<github::UpdateBuilder> {
-    let current_tag = current_release_tag();
-    parse_release_tag(&current_tag)?;
+fn github_builder(target: &str, current_bare: &str) -> github::UpdateBuilder {
     let mut builder = github::Update::configure();
     builder
         .repo_owner(REPOSITORY_OWNER)
         .repo_name(REPOSITORY_NAME)
         .tag_prefix("v")
-        .target(self_update::get_target())
+        .target(target)
         .bin_name("cpkg")
-        .current_version(&current_tag[1..])
+        .current_version(current_bare);
+    builder
+}
+
+fn update_check_builder(current_bare: &str) -> github::UpdateBuilder {
+    let mut builder = github_builder(self_update::get_target(), current_bare);
+    builder
         .timeout(std::time::Duration::from_secs(3))
         .retries(0)
         .show_output(false)
         .show_download_progress(false);
-    Ok(builder)
+    builder
 }
 
-fn checked_latest_tag(updater: &github::Update) -> Result<String> {
-    let releases = updater.get_latest_release()?;
-    let latest = releases
-        .latest()
-        .ok_or_else(|| anyhow!("no cpkg GitHub release was found"))?;
-    parse_release_version(latest.version())?;
-    Ok(format!("v{}", latest.version()))
+fn latest_release(updater: &github::Update) -> Result<Release> {
+    updater
+        .get_latest_release()?
+        .into_vec()
+        .into_iter()
+        .next()
+        .ok_or_else(|| anyhow!("no cpkg GitHub release was found"))
 }
 
-/// Fetch metadata only: never select an asset, download, or install an update.
-pub(crate) fn latest_release_tag() -> Result<String> {
-    checked_latest_tag(&update_check_builder()?.build()?)
+fn newer_release(updater: &github::Update, current: &ReleaseVersion) -> Result<Option<String>> {
+    let latest = latest_release(updater)?;
+    let version = parse_release_version(latest.version())?;
+    Ok((version > *current).then(|| format!("v{}", latest.version())))
+}
+
+/// Fetch metadata only: return the release tag if a newer version exists, without selecting an asset.
+pub(crate) fn available_update() -> Result<Option<String>> {
+    let current_tag = current_release_tag();
+    let current = parse_release_tag(current_tag)?;
+    newer_release(&update_check_builder(&current_tag[1..]).build()?, &current)
 }
 
 fn ensure_supported_target(target: &str) -> Result<()> {
@@ -180,7 +166,7 @@ fn parse_version_identity(value: &str) -> std::result::Result<ReleaseVersion, ()
     };
 
     let base = Version::parse(base_text).map_err(|_| ())?;
-    if !base.pre.is_empty() || !base.build.is_empty() || base.to_string() != base_text {
+    if !base.pre.is_empty() || !base.build.is_empty() {
         return Err(());
     }
 
@@ -467,7 +453,7 @@ mod tests {
             self.calls.fetch_add(1, Ordering::Relaxed);
             assert_eq!(
                 url,
-                "https://api.github.com/repos/HITSZ-WTRobot-Packages/cpkg/releases/latest"
+                "https://api.github.com/repos/Wleaf666/cpkg/releases/latest"
             );
             assert_eq!(timeout, Some(Duration::from_secs(3)));
             match self.body {
@@ -489,19 +475,42 @@ mod tests {
             body: Some(r#"{"tag_name":"v1.2.3-fix10","created_at":"2026-01-01","assets":[]}"#),
             calls: AtomicUsize::new(0),
         });
-        let updater = update_check_builder()
-            .unwrap()
+        let current = parse_release_tag("v1.2.3-fix9").unwrap();
+        let updater = update_check_builder("1.2.3-fix9")
             .http_client(client.clone())
             .build()
             .unwrap();
-        let tag = checked_latest_tag(&updater).unwrap();
-        assert!(release_is_newer(&tag, "v1.2.3-fix9").unwrap());
-        assert!(!release_is_newer(&tag, "v1.2.4").unwrap());
+        assert_eq!(
+            newer_release(&updater, &current).unwrap().as_deref(),
+            Some("v1.2.3-fix10")
+        );
         assert_eq!(client.calls.load(Ordering::Relaxed), 1);
     }
 
     #[test]
+    fn metadata_check_does_not_offer_current_or_older_releases() {
+        let current = parse_release_tag("v1.2.3-fix10").unwrap();
+        for body in [
+            r#"{"tag_name":"v1.2.3-fix10","created_at":"2026-01-01","assets":[]}"#,
+            r#"{"tag_name":"v1.2.3-fix9","created_at":"2026-01-01","assets":[]}"#,
+            r#"{"tag_name":"v1.2.3","created_at":"2026-01-01","assets":[]}"#,
+        ] {
+            let client = Arc::new(MetadataClient {
+                body: Some(body),
+                calls: AtomicUsize::new(0),
+            });
+            let updater = update_check_builder("1.2.3-fix10")
+                .http_client(client.clone())
+                .build()
+                .unwrap();
+            assert_eq!(newer_release(&updater, &current).unwrap(), None);
+            assert_eq!(client.calls.load(Ordering::Relaxed), 1);
+        }
+    }
+
+    #[test]
     fn metadata_check_rejects_bad_release_metadata_and_never_retries_failure() {
+        let current = parse_release_tag("v1.2.3").unwrap();
         for body in [
             None,
             Some("not JSON"),
@@ -513,12 +522,14 @@ mod tests {
                 body,
                 calls: AtomicUsize::new(0),
             });
-            let updater = update_check_builder()
-                .unwrap()
+            let updater = update_check_builder("1.2.3")
                 .http_client(client.clone())
                 .build()
                 .unwrap();
-            assert!(checked_latest_tag(&updater).is_err(), "accepted {body:?}");
+            assert!(
+                newer_release(&updater, &current).is_err(),
+                "accepted {body:?}"
+            );
             assert_eq!(client.calls.load(Ordering::Relaxed), 1);
         }
     }

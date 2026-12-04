@@ -1,6 +1,6 @@
 ---
 name: cpkg
-description: "Use when an agent needs to operate the `cpkg` CLI for WTR-managed STM32CubeMX repositories, reusable driver-package repositories, global configuration, or `cpkg` self-update: detect managed projects by `wtrproject.toml`, initialize only on explicit request, manage dependencies and `Modules/`, maintain package metadata and generated CMake, configure mirrors, or update the installed CLI from official GitHub Releases."
+description: "Use when an agent needs to operate the `cpkg` CLI for WTR-managed STM32CubeMX repositories, reusable driver-package repositories, global configuration, or `cpkg` self-update: detect managed projects by `wtrproject.toml`, initialize only on explicit request, manage dependencies and `Modules/`, maintain package metadata and generated CMake, configure mirrors, or update the installed CLI from Wleaf666/cpkg GitHub Releases."
 ---
 
 # Use cpkg
@@ -16,7 +16,7 @@ description: "Use when an agent needs to operate the `cpkg` CLI for WTR-managed 
   - Firmware project workflow: manage `wtrproject.toml`, `Modules/`, or `cmake/wtr_modules.cmake` in a WTR-managed STM32CubeMX repository.
   - Driver package workflow: manage `cpkg.toml` and generated `CMakeLists.txt` inside a reusable driver package.
   - Global config workflow: manage mirror, org, and automatic update-check preferences in `~/.cpkg/config.toml`.
-  - Self-update workflow: update the installed `cpkg` executable from the official GitHub Releases.
+  - Self-update workflow: check or update the installed `cpkg` executable from Wleaf666/cpkg GitHub Releases.
 - Run `cpkg --help` and the specific subcommand `--help` before using an unfamiliar command.
 - Prefer `cpkg ...` in user repositories. Prefer `cargo run --offline -- ...` only when validating the CLI from the `cpkg` source tree itself.
 
@@ -34,11 +34,8 @@ description: "Use when an agent needs to operate the `cpkg` CLI for WTR-managed 
 - Index updates and package updates are separate: project commands reuse the project-local or cached index by default and must not re-download it unless the user passes `-u`/`--update-index` (supported by `cpkg add`, `cpkg add -I`, `cpkg sync`, `cpkg list`, and `cpkg init -I`).
 - Without `-u`, the remote index is downloaded only when neither a project-local index nor a cached copy exists, so a first run needs no extra flag; pass `-u` when the user needs the latest indexed packages.
 - `-u`/`--update-index` conflicts with `--offline`, and an explicit refresh failure aborts the command instead of falling back to the stale cached copy.
-- Treat `cpkg update` as an online, direct update: it accesses GitHub, verifies the Release SHA-256 digest and staged binary version, and replaces the current executable without confirmation.
-- Do not expect automatic elevation. Run it only when the current executable's installation location is writable, or use user-chosen appropriate privileges.
-- Automatic update checks only fetch official Release metadata in a detached background process started before an online `init -I`, `list`, `add`, or `sync` with terminal stderr. They never install, wait for GitHub in the foreground, or run for offline/local/config/help/version/manual-update paths. A command that later fails may already have started a check, but must not show or consume a notice.
-- Automatic attempts are approximately 24 hours apart, including failures, with a 3-second request timeout and no retries. After success, show a ready newer Release in the same invocation, once per tag; unfinished checks may notify on a later eligible successful command without waiting.
-- Use `cpkg config update-check disable` or `enable` for persistent opt-out/control; initialize the global config first if absent. Missing preferences default to enabled without creating `config.toml`.
+- A normal command checks the latest formal Wleaf666/cpkg release before doing work, even in scripts. An unverifiable result warns and allows the command to run; a confirmed newer release blocks and directs the user to `cpkg update`.
+- To skip the automatic check for one run without changing package network behavior, pass `--no-update-check`. Use `--offline` where supported to skip the release check and use local package data. See [check controls](references/configuration.md#control-automatic-update-checks) for persistent settings and exempt commands.
 
 ## Choose A Workflow
 
@@ -59,10 +56,9 @@ description: "Use when an agent needs to operate the `cpkg` CLI for WTR-managed 
 
 ### Self-Update Workflow
 
-- Run `cpkg update`; do not require or create `wtrproject.toml` for this workflow.
-- Expect it to select the latest stable official GitHub Release for the current target, verify the required SHA-256 digest, and check the staged binary with `--version` before replacing the current executable in place.
-- If the installed version is already current, report that status; after a successful update, report the installed version shown by the command.
-- Keep installation separate from firmware dependencies, driver package metadata, and mirror configuration. Automatic metadata checks only notify; turning them off does not disable explicit `cpkg update`.
+- Use `cpkg update --check` for a metadata-only comparison, or `cpkg update` to install. Neither requires a firmware project or obeys automatic-check opt-outs.
+- `cpkg update` selects the exact archive for the current target, verifies its SHA-256 digest, and checks the staged binary with `--version` before replacing the current executable in place without confirmation. It does not elevate privileges.
+- Report the release identity shown by the command, including any `-fixN` suffix; `cpkg --version` prints only the base version.
 
 ## Report Clearly
 

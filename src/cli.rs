@@ -34,10 +34,10 @@ driver repositories into `Modules/` as Git submodules.\n\n\
 Package-authoring commands stay under `cpkg package ...` and manage individual \
 driver-package metadata with `cpkg.toml`; each package's generated `CMakeLists.txt` \
 is derived output that project-side `cpkg sync` regenerates automatically.\n\n\
-Eligible online project commands start periodic official release metadata checks in the background \
-before execution, without waiting for GitHub. Ready results are shown after success; unfinished \
-checks may notify on a later run. Opt out with `cpkg config update-check disable`. \
-Installing an update always requires `cpkg update`.\n\n\
+Ordinary commands first check the latest Wleaf666/cpkg release, including in scripts. \
+A newer release blocks the command until you run `cpkg update`; an unverifiable check warns \
+and lets the command run. No update is installed automatically. Skips include `--offline`, \
+`--no-update-check`, and `cpkg config update-check disable`.\n\n\
 Use `-v` or `--verbose` to enable debug logging.",
     after_help = "Examples:\n  \
 cpkg init --ioc MyBoard.ioc\n  \
@@ -53,6 +53,7 @@ cpkg sync --submodule-protocol ssh\n  \
 cpkg sync --offline\n  \
 cpkg sync -u\n  \
 cpkg update\n  \
+cpkg update --check\n  \
 cpkg config init\n  \
 cpkg config show\n  \
 cpkg config update-check disable\n  \
@@ -66,6 +67,9 @@ struct Cli {
     /// Enable debug logging output.
     #[arg(short, long, global = true)]
     verbose: bool,
+    /// Skip the automatic release check for this run without changing package network behavior.
+    #[arg(long, global = true)]
+    no_update_check: bool,
     #[command(subcommand)]
     command: Commands,
 }
@@ -82,8 +86,12 @@ enum Commands {
     Remove(RemoveArgs),
     /// Synchronize submodules, regenerate package CMake files, and refresh project links.
     Sync(SyncArgs),
-    /// Download and install the latest cpkg release from GitHub
-    Update,
+    /// Download and install the latest cpkg release from Wleaf666/cpkg on GitHub.
+    Update {
+        /// Check for an update without downloading or installing it.
+        #[arg(long)]
+        check: bool,
+    },
     /// Show or update global sources and preferences under `~/.cpkg/config.toml`.
     Config {
         #[command(subcommand)]
@@ -269,7 +277,7 @@ enum ConfigCommands {
         #[command(subcommand)]
         command: OrgConfigCommands,
     },
-    /// Enable background release metadata checks, or opt out persistently.
+    /// Enable or disable automatic release checks before ordinary commands.
     UpdateCheck {
         #[command(subcommand)]
         command: UpdateCheckConfigCommands,
@@ -278,7 +286,7 @@ enum ConfigCommands {
 
 #[derive(Subcommand)]
 enum UpdateCheckConfigCommands {
-    /// Enable periodic, nonblocking checks of official GitHub release metadata.
+    /// Enable automatic checks of the latest Wleaf666/cpkg release before ordinary commands.
     Enable,
     /// Disable automatic checks; `cpkg update` remains available for installation.
     Disable,
@@ -439,6 +447,9 @@ enum PackageCommands {
 
 pub fn run() -> Result<()> {
     let cli = Cli::parse();
+    if automatic_update_check_eligible(&cli) {
+        cpkg::update_check::preflight()?;
+    }
     init_tracing(cli.verbose)?;
     debug!(
         command = command_name(&cli.command),
@@ -446,10 +457,6 @@ pub fn run() -> Result<()> {
         "starting cpkg"
     );
     let cwd = Path::new(".");
-    let check_for_updates = automatic_update_check_eligible(&cli.command);
-    if check_for_updates {
-        cpkg::update_check::before_command();
-    }
 
     match cli.command {
         Commands::Init(args) => {
@@ -521,9 +528,13 @@ pub fn run() -> Result<()> {
             );
             sync_project(cwd, args.sync.into())?;
         }
-        Commands::Update => {
-            debug!("running update command");
-            update_cpkg()?;
+        Commands::Update { check } => {
+            debug!(check, "running update command");
+            if check {
+                cpkg::update_check::check()?;
+            } else {
+                update_cpkg()?;
+            }
         }
         Commands::Config { command } => match command {
             ConfigCommands::Init(args) => {
@@ -628,23 +639,22 @@ pub fn run() -> Result<()> {
         },
     }
 
-    if check_for_updates {
-        cpkg::update_check::after_command();
-    }
-
     Ok(())
 }
 
-fn automatic_update_check_eligible(command: &Commands) -> bool {
-    match command {
-        Commands::Init(args) => args.interactive,
+fn automatic_update_check_eligible(cli: &Cli) -> bool {
+    if cli.no_update_check {
+        return false;
+    }
+    match &cli.command {
         Commands::List(args) => !args.offline,
         Commands::Add(args) => !args.sync.offline,
         Commands::Sync(args) => !args.sync.offline,
-        Commands::Remove(_)
-        | Commands::Update
-        | Commands::Config { .. }
-        | Commands::Package { .. } => false,
+        Commands::Update { .. }
+        | Commands::Config {
+            command: ConfigCommands::Init(_) | ConfigCommands::UpdateCheck { .. },
+        } => false,
+        _ => true,
     }
 }
 
@@ -667,7 +677,7 @@ fn command_name(command: &Commands) -> &'static str {
         Commands::Add(_) => "add",
         Commands::Remove(_) => "remove",
         Commands::Sync(_) => "sync",
-        Commands::Update => "update",
+        Commands::Update { .. } => "update",
         Commands::Config { .. } => "config",
         Commands::Package { .. } => "package",
     }
@@ -696,7 +706,15 @@ mod tests {
     fn update_parses_without_arguments() {
         let cli = Cli::try_parse_from(["cpkg", "update"]).unwrap();
 
-        assert!(matches!(cli.command, Commands::Update));
+        assert!(matches!(cli.command, Commands::Update { check: false }));
+    }
+
+    #[test]
+    fn update_accepts_explicit_metadata_only_check() {
+        let cli = Cli::try_parse_from(["cpkg", "update", "--check"]).unwrap();
+
+        assert!(matches!(cli.command, Commands::Update { check: true }));
+        assert!(!automatic_update_check_eligible(&cli));
     }
 
     #[test]
@@ -914,7 +932,7 @@ mod tests {
     #[test]
     fn automatic_update_check_eligibility_respects_command_and_offline_mode() {
         let cases: &[(&[&str], bool)] = &[
-            (&["init"], false),
+            (&["init"], true),
             (&["init", "--interactive"], true),
             (&["init", "-Iu"], true),
             (&["list"], true),
@@ -928,27 +946,25 @@ mod tests {
             (&["sync"], true),
             (&["sync", "-u"], true),
             (&["sync", "--offline"], false),
-            (&["remove", "MotorDrivers::DJI"], false),
+            (&["remove", "MotorDrivers::DJI"], true),
             (&["update"], false),
             (&["config", "init"], false),
-            (&["config", "show"], false),
-            (&["config", "index", "list"], false),
-            (&["config", "org", "default", "clear"], false),
+            (&["config", "show"], true),
+            (&["config", "index", "list"], true),
+            (&["config", "org", "default", "clear"], true),
             (&["config", "update-check", "enable"], false),
             (&["config", "update-check", "disable"], false),
-            (&["package", "init", "MotorDrivers::DJI"], false),
-            (&["package", "generate"], false),
-            (&["package", "create", "driver"], false),
+            (&["package", "init", "MotorDrivers::DJI"], true),
+            (&["package", "generate"], true),
+            (&["package", "create", "driver"], true),
+            (&["--no-update-check", "init"], false),
+            (&["package", "generate", "--no-update-check"], false),
         ];
 
         for &(args, expected) in cases {
             let cli =
                 Cli::try_parse_from(std::iter::once("cpkg").chain(args.iter().copied())).unwrap();
-            assert_eq!(
-                automatic_update_check_eligible(&cli.command),
-                expected,
-                "{args:?}"
-            );
+            assert_eq!(automatic_update_check_eligible(&cli), expected, "{args:?}");
         }
     }
 
